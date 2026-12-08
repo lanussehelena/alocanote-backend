@@ -9,6 +9,7 @@ import com.alocanote.api.model.entity.User;
 import com.alocanote.api.model.enums.Role;
 import com.alocanote.api.repository.UserRepository;
 import com.alocanote.api.security.JwtTokenProvider;
+import com.alocanote.api.util.ProfileImageOptimizer;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.exceptions.JWTDecodeException;
 import com.auth0.jwt.interfaces.Claim;
@@ -275,7 +276,7 @@ public class AuthService {
 
         if ((user.getProfilePictureUrl() == null || user.getProfilePictureUrl().isBlank())
                 && resolvedPicture != null && !resolvedPicture.isBlank()) {
-            user.setProfilePictureUrl(resolvedPicture.trim());
+            user.setProfilePictureUrl(ProfileImageOptimizer.optimizeLegacyForMigration(resolvedPicture));
         }
 
         if ((user.getPhone() == null || user.getPhone().isBlank())
@@ -338,7 +339,7 @@ public class AuthService {
                 .firebaseUid(claims.uid())
                 .authProvider(claims.provider() != null ? claims.provider() : "FIREBASE_EMAIL")
                 .emailVerified(claims.emailVerified())
-                .profilePictureUrl(resolvedPicture != null ? resolvedPicture.trim() : null)
+                .profilePictureUrl(resolvedPicture != null ? ProfileImageOptimizer.optimizeLegacyForMigration(resolvedPicture) : null)
                 .role(userRole)
                 .customRole(request != null ? request.customRole() : null)
                 .accessLevel(accessLevel)
