@@ -8,6 +8,7 @@ import com.alocanote.api.model.entity.User;
 import com.alocanote.api.model.enums.Role;
 import com.alocanote.api.repository.ReservationRepository;
 import com.alocanote.api.repository.UserRepository;
+import com.alocanote.api.util.ProfileImageOptimizer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,7 +17,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.util.Base64;
 import java.util.Optional;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -125,5 +131,64 @@ class UserServiceTest {
         assertNotNull(response);
         assertEquals(Role.CONFERENTE, response.role());
         assertEquals("ROLE_USER", response.accessLevel());
+    }
+
+    @Test
+    @DisplayName("Deve comprimir automaticamente foto de perfil Base64 grande ao atualizar o próprio perfil")
+    void shouldCompressLargeProfilePictureOnUpdateCurrentUser() throws Exception {
+        User user = User.builder()
+                .id(2L)
+                .name("Admin")
+                .email("admin@alocanote.com")
+                .role(Role.ADMINISTRADOR)
+                .accessLevel("ROLE_ADMIN")
+                .build();
+
+        BufferedImage img = new BufferedImage(1000, 800, BufferedImage.TYPE_INT_RGB);
+        Random random = new Random(7);
+        for (int y = 0; y < 800; y++) {
+            for (int x = 0; x < 1000; x++) {
+                img.setRGB(x, y, random.nextInt(0xFFFFFF));
+            }
+        }
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", baos);
+        String hugeBase64 = "data:image/png;base64," + Base64.getEncoder().encodeToString(baos.toByteArray());
+        assertTrue(hugeBase64.length() > ProfileImageOptimizer.MAX_DATA_URI_LENGTH);
+
+        UpdateUserProfileRequestDTO dto = new UpdateUserProfileRequestDTO(
+                null, null, hugeBase64, null, null, null, null, null, null, null, null, null, null
+        );
+
+        when(userRepository.findByEmail("admin@alocanote.com")).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UserResponseDTO response = userService.updateCurrentUser("admin@alocanote.com", dto);
+
+        assertNotNull(response.profilePictureUrl());
+        assertTrue(response.profilePictureUrl().startsWith("data:image/jpeg;base64,"));
+        assertTrue(response.profilePictureUrl().length() <= ProfileImageOptimizer.MAX_DATA_URI_LENGTH);
+    }
+
+    @Test
+    @DisplayName("Deve rejeitar foto de perfil Base64 gigante e corrompida ao atualizar o próprio perfil")
+    void shouldRejectHugeCorruptedProfilePicture() {
+        User user = User.builder()
+                .id(2L)
+                .name("Admin")
+                .email("admin@alocanote.com")
+                .role(Role.ADMINISTRADOR)
+                .accessLevel("ROLE_ADMIN")
+                .build();
+
+        String invalidHuge = "data:image/jpeg;base64," + "X".repeat(ProfileImageOptimizer.MAX_DATA_URI_LENGTH + 10_000);
+        UpdateUserProfileRequestDTO dto = new UpdateUserProfileRequestDTO(
+                null, null, invalidHuge, null, null, null, null, null, null, null, null, null, null
+        );
+
+        when(userRepository.findByEmail("admin@alocanote.com")).thenReturn(Optional.of(user));
+
+        assertThrows(BusinessException.class, () -> userService.updateCurrentUser("admin@alocanote.com", dto));
+        verify(userRepository, never()).save(any());
     }
 }

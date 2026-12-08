@@ -8,6 +8,7 @@ import com.alocanote.api.model.enums.Role;
 import com.alocanote.api.repository.LocationRepository;
 import com.alocanote.api.repository.NotebookRepository;
 import com.alocanote.api.repository.UserRepository;
+import com.alocanote.api.util.ProfileImageOptimizer;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.CommandLineRunner;
@@ -176,7 +177,46 @@ public class DataInitializer implements CommandLineRunner {
             System.out.println("ℹ️ Notebooks já existem no banco de dados.");
         }
 
+        otimizarFotosPerfilGrandes();
         sincronizarSequencias();
+    }
+
+    private void otimizarFotosPerfilGrandes() {
+        try {
+            List<Long> userIds = jdbcTemplate.queryForList(
+                    "SELECT id FROM tb_user WHERE profile_picture_url IS NOT NULL AND LENGTH(profile_picture_url) > ?",
+                    Long.class,
+                    ProfileImageOptimizer.MAX_DATA_URI_LENGTH
+            );
+            if (userIds.isEmpty()) {
+                return;
+            }
+            int otimizados = 0;
+            for (Long userId : userIds) {
+                Optional<User> userOpt = userRepository.findById(userId);
+                if (userOpt.isEmpty()) {
+                    continue;
+                }
+                User user = userOpt.get();
+                String original = user.getProfilePictureUrl();
+                if (!ProfileImageOptimizer.needsOptimization(original)) {
+                    continue;
+                }
+                int originalLen = original.length();
+                String optimized = ProfileImageOptimizer.optimizeLegacyForMigration(original);
+                user.setProfilePictureUrl(optimized);
+                userRepository.save(user);
+                otimizados++;
+                int finalLen = (optimized != null) ? optimized.length() : 0;
+                System.out.println("🗜️ Foto de perfil otimizada para " + user.getEmail()
+                        + " (" + originalLen + " -> " + finalLen + " chars)");
+            }
+            if (otimizados > 0) {
+                System.out.println("✅ " + otimizados + " foto(s) de perfil acima do limite foram otimizadas automaticamente.");
+            }
+        } catch (Exception e) {
+            System.out.println("⚠️ Aviso ao otimizar fotos de perfil legadas: " + e.getMessage());
+        }
     }
 
     private void sincronizarSequencias() {

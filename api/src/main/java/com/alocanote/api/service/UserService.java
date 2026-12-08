@@ -12,6 +12,7 @@ import com.alocanote.api.model.enums.ReservationStatus;
 import com.alocanote.api.model.enums.Role;
 import com.alocanote.api.repository.ReservationRepository;
 import com.alocanote.api.repository.UserRepository;
+import com.alocanote.api.util.ProfileImageOptimizer;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.UserRecord;
@@ -152,7 +153,7 @@ public class UserService {
         }
 
         if (dto.profilePictureUrl() != null) {
-            existingUser.setProfilePictureUrl(dto.profilePictureUrl().trim());
+            existingUser.setProfilePictureUrl(ProfileImageOptimizer.optimizeForSave(dto.profilePictureUrl()));
         }
 
         // Na edição do próprio perfil, pode escolher entre PROJETISTA, CONFERENTE, CONSULTOR_VENDAS e OUTROS
@@ -277,6 +278,9 @@ public class UserService {
                 throw new BusinessException("Já existe um usuário cadastrado com este telefone.");
             }
             existingUser.setPhone(newPhone);
+        }
+        if (dto.profilePictureUrl() != null) {
+            existingUser.setProfilePictureUrl(ProfileImageOptimizer.optimizeForSave(dto.profilePictureUrl()));
         }
         if (dto.role() != null) {
             existingUser.setRole(dto.role());
